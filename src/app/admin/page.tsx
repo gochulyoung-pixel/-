@@ -14,6 +14,7 @@ const menu = [
   ["/admin/chats", "실시간 상담 관리"],
   ["/admin/guides", "필독사항 관리 (안내 글쓰기)"],
   ["/admin/notices", "공지사항 관리"],
+  ["/admin/password", "관리자 비밀번호 변경"],
 ];
 
 export default function AdminPage() {
