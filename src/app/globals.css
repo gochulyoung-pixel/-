@@ -1,0 +1,23 @@
+@import "tailwindcss";
+
+:root {
+  --background: #ffffff;
+  --foreground: #2f2a26;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-brand-ivory: #fff9ef;
+  --color-brand-cream: #f7eddd;
+  --color-brand-coral: #ff7a59;
+  --color-brand-charcoal: #2f2a26;
+  --color-brand-muted: #8a7f74;
+  --font-sans: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", Arial, sans-serif;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
