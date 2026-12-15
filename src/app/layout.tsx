@@ -4,6 +4,8 @@ import SiteHeader from "@/components/site-header";
 import SiteFooter from "@/components/site-footer";
 import ChatButton from "@/components/chat-button";
 import AuthModalHost from "@/components/auth-modal-host";
+import { db } from "@/lib/db";
+import { getSession } from "@/lib/auth";
 
 export const instant = false;
 
@@ -13,12 +15,17 @@ export const metadata: Metadata = {
     "매일 새로운 아동복 신상부터 인기 브랜드까지, 사업자 전용 도매 가격으로 만나는 꼬마깜뽀 B2B 쇼핑몰입니다.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  await db();
+  const session = await getSession();
+  // 장바구니를 계정마다 따로 쓰기 위해 지금 계정 번호를 적어 둔다 (로그인 안 하면 guest)
+  const owner = session ? String(session.id) : "guest";
   return (
     <html lang="ko" className="h-full antialiased">
-      <body className="flex min-h-full flex-col">
+      <body className="flex min-h-full flex-col" data-cart-owner={owner}>
         <SiteHeader />
-        <div className="flex flex-1 flex-col">{children}</div>
+        {/* 계정이 바뀌면 화면을 새로 그려서, 장바구니도 새 계정 것으로 다시 읽는다 */}
+        <div key={owner} className="flex flex-1 flex-col">{children}</div>
         <SiteFooter />
         <ChatButton />
         <AuthModalHost />

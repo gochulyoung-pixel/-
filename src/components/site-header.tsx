@@ -56,7 +56,7 @@ export default async function SiteHeader() {
               <AuthButton tab="signup" className="rounded-full bg-brand-coral px-3 py-1.5 text-white hover:bg-brand-coral/90">도매 회원가입</AuthButton>
             </>
           )}
-          <CartLink />
+          <CartLink key={session ? String(session.id) : "guest"} />
         </div>
       </div>
     </header>

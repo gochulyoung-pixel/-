@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import PaymentNotice from "./payment-notice";
 import AddressSearch from "./address-search";
-import { CART_KEY, notifyCart } from "@/lib/cart";
+import { clearCart, readCart, writeCart } from "@/lib/cart";
 import { BASE_FEE, DELIVERY_METHODS, JEJU_EXTRA, isJeju, shippingFee, type DeliveryMethod } from "@/lib/shipping";
 
 type Item = { code: string; name: string; size: string; color?: string; qty: number; unitPrice: number };
@@ -44,18 +44,12 @@ export default function CartView() {
   }, []);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem("kk_cart");
-      setItems(raw ? JSON.parse(raw) : []);
-    } catch {
-      setItems([]);
-    }
+    setItems(readCart());
   }, []);
 
   function save(next: Item[]) {
     setItems(next);
-    localStorage.setItem(CART_KEY, JSON.stringify(next));
-    notifyCart();
+    writeCart(next);
   }
 
   const goods = items.reduce((sum, i) => sum + i.unitPrice * i.qty, 0);
@@ -80,8 +74,7 @@ export default function CartView() {
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
-      localStorage.removeItem(CART_KEY);
-      notifyCart();
+      clearCart();
       setItems([]);
       setMsg("");
       setDone(data as Done);

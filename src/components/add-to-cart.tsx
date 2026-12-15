@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { CART_KEY, cartCount, notifyCart } from "@/lib/cart";
+import { cartCount, readCart, writeCart } from "@/lib/cart";
 
 type Size = [string, number];
 
@@ -32,11 +32,7 @@ export default function AddToCart({
       return false;
     }
     try {
-      const raw = localStorage.getItem("kk_cart");
-      const cart = raw ? JSON.parse(raw) : [];
-      cart.push({ code, name, size, color, qty, unitPrice: unit });
-      localStorage.setItem(CART_KEY, JSON.stringify(cart));
-      notifyCart();
+      writeCart([...readCart(), { code, name, size, color, qty, unitPrice: unit }]);
       setMsg(`장바구니에 담았습니다. (${size}${color ? ` · ${color}` : ""} · ${qty}개) 장바구니에 모두 ${cartCount()}개가 담겨 있습니다. 다른 색상이나 사이즈도 이어서 담을 수 있습니다.`);
       return true;
     } catch {
