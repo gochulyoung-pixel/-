@@ -1,12 +1,13 @@
 // 파일 저장소 한 곳.
-// - BLOB_READ_WRITE_TOKEN 이 있으면 (Vercel): Vercel Blob 에 저장한다.
+// - BLOB_READ_WRITE_TOKEN 또는 BLOB_STORE_ID 가 있으면 (Vercel): Vercel Blob 에 저장한다.
 // - 없으면 (이 컴퓨터): STORAGE_DIR 폴더에 저장한다.
 // 저장 이름(key)은 "images/P001/01.jpg", "bizdocs/ab12….png", "jobs/12/P001/01.jpg" 처럼 / 로 나눈다.
 import path from "path";
 import fs from "fs/promises";
 import { copy, del, get, list, put } from "@vercel/blob";
 
-export const usingBlob = () => !!process.env.BLOB_READ_WRITE_TOKEN;
+// Vercel 이 보관함을 연결하면 BLOB_READ_WRITE_TOKEN 또는 BLOB_STORE_ID(+ 자동 로그인 열쇠)를 넣어 준다.
+export const usingBlob = () => !!(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
 const access = (): "public" | "private" => (process.env.BLOB_ACCESS === "public" ? "public" : "private");
 const localRoot = () => process.env.STORAGE_DIR || ".";
 
