@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
-import path from "path";
 import crypto from "crypto";
-import fs from "fs/promises";
 import { db, pool } from "@/lib/db";
 import { hashPassword } from "@/lib/auth";
+import { deleteFile, putFile } from "@/lib/storage";
 import { sniffImage } from "@/lib/imagecheck";
 import { clientKey, tooMany } from "@/lib/ratelimit";
 import { validateProfile } from "@/lib/profile";
@@ -50,10 +49,8 @@ export async function POST(req: Request) {
   if (dup.rowCount) return bad("이미 사용 중인 아이디입니다.", 409);
 
   // 사업자등록증은 공개 폴더가 아닌 곳에 저장한다. 파일 이름은 무작위로 만든다.
-  const dir = path.join(process.env.STORAGE_DIR || ".", "bizdocs");
   const fileName = `${crypto.randomBytes(12).toString("hex")}.${ext}`;
-  await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(path.join(dir, fileName), buf);
+  await putFile(`bizdocs/${fileName}`, buf);
 
   try {
     await pool.query(
@@ -64,7 +61,7 @@ export async function POST(req: Request) {
        prof.addrRoad, prof.addrDetail, doc.name.slice(0, 100), fileName]
     );
   } catch (e) {
-    await fs.rm(path.join(dir, fileName), { force: true }).catch(() => {});
+    await deleteFile(`bizdocs/${fileName}`);
     if ((e as { code?: string }).code === "23505") return bad("이미 사용 중인 아이디입니다.", 409);
     return bad("가입 신청에 실패했습니다. 잠시 뒤에 다시 해 주세요.", 500);
   }

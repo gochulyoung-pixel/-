@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AddressSearch from "./address-search";
+import { shrinkImage } from "@/lib/shrink-image";
 
 export type AuthTab = "login" | "signup" | "find";
 
@@ -94,7 +95,7 @@ export default function AuthPanel({
     if (!doc) return say(false, "사업자등록증 사진을 첨부하세요.");
     const fd = new FormData();
     for (const [k, v] of Object.entries(su)) fd.append(k, v);
-    fd.append("doc", doc);
+    fd.append("doc", await shrinkImage(doc));
     const r = await send("/api/signup", fd, false);
     if (!r.ok) return say(false, r.data.error ?? "가입 신청에 실패했습니다.");
     setSu(emptySu);

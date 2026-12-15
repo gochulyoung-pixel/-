@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
-import path from "path";
-import fs from "fs/promises";
 import { db, pool } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { parseSizeCell } from "@/lib/sizes";
+import { deleteFolder, putFile } from "@/lib/storage";
 import { classifyCategory } from "@/lib/category";
 import { detectSeason, withSeasonPrefix } from "@/lib/season";
 
@@ -78,11 +77,7 @@ export async function POST(req: Request) {
     saved.push({ name: `${String(i + 1).padStart(2, "0")}.${ext}`, data: buf });
   }
 
-  const dir = path.join(process.env.STORAGE_DIR || ".", "images", code);
-  if (saved.length) {
-    await fs.mkdir(dir, { recursive: true });
-    for (const s of saved) await fs.writeFile(path.join(dir, s.name), s.data);
-  }
+  for (const s of saved) await putFile(`images/${code}/${s.name}`, s.data);
 
   try {
     await pool.query(
@@ -93,7 +88,7 @@ export async function POST(req: Request) {
     );
     await pool.query("INSERT INTO brands (name) VALUES ($1) ON CONFLICT (name) DO NOTHING", [brand]);
   } catch (e) {
-    await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+    if (saved.length) await deleteFolder(`images/${code}`);
     return bad("등록에 실패했습니다. 상품코드가 겹치는지 확인하세요.", 500);
   }
   return NextResponse.json({ ok: true, code, name, images: saved.length });

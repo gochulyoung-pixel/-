@@ -1,6 +1,4 @@
 import { NextResponse } from "next/server";
-import path from "path";
-import fs from "fs/promises";
 import AdmZip from "adm-zip";
 import * as XLSX from "xlsx";
 import { db, pool } from "@/lib/db";
@@ -9,8 +7,9 @@ import { classifyCategory } from "@/lib/category";
 import { detectSeason, withSeasonPrefix } from "@/lib/season";
 import { parseSizeCell } from "@/lib/sizes";
 import { splitColors } from "@/lib/colors";
+import { getFile, putFile } from "@/lib/storage";
+import { imagesByFolder, safeImageName } from "@/lib/zipimages";
 
-const IMG_EXT = /\.(jpe?g|png|webp|gif)$/i;
 const MAX_ENTRIES = 5000;
 const MAX_UNCOMPRESSED = 1_500_000_000;
 
@@ -28,34 +27,8 @@ function cleanCode(part: string) {
     .slice(0, 30) || "ITEM";
 }
 
-/** 한글이 포함된 경로를 Windows에서 안전하게 쓰기 위해 Buffer로 변환 */
-function toSafePath(...parts: string[]): string {
-  return path.join(...parts);
-}
-
-async function safeMkdir(dir: string) {
-  await fs.mkdir(Buffer.from(dir), { recursive: true });
-}
-
-async function safeWriteFile(filePath: string, data: Buffer) {
-  await fs.writeFile(Buffer.from(filePath), data);
-}
-
-async function safeCopyFile(src: string, dest: string) {
-  await fs.copyFile(Buffer.from(src), Buffer.from(dest));
-}
-
-async function safeRm(dir: string) {
-  await fs.rm(Buffer.from(dir), { recursive: true, force: true });
-}
-
-async function safeReaddir(dir: string): Promise<string[]> {
-  try {
-    return await fs.readdir(Buffer.from(dir)) as unknown as string[];
-  } catch {
-    return [];
-  }
-}
+// Vercel 에서 큰 ZIP 을 처리할 시간 (무료 요금제 최대 5분)
+export const maxDuration = 300;
 
 function num(v: unknown) {
   const s = String(v ?? "").replace(/[^0-9-]/g, "");
@@ -74,7 +47,7 @@ function numKorean(v: unknown): number {
 
 type Row = {
   code: string; name: string; brand: string; category: string; basePrice: number;
-  sizes: [string, number][]; images: string[]; errors: string[]; exists: boolean; season: string; color: string;
+  sizes: [string, number][]; images: string[]; errors: string[]; exists: boolean; season: string; color: string; folder: string;
 };
 
 export async function POST(req: Request) {
@@ -83,13 +56,31 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "관리자 권한이 필요합니다." }, { status: 403 });
   }
 
-  const form = await req.formData().catch(() => null);
-  const file = form?.get("zip");
-  if (!(file instanceof File)) {
-    return NextResponse.json({ error: "ZIP 파일을 선택하세요." }, { status: 400 });
+  // ZIP 받기: (1) 사진 보관함에 먼저 올린 ZIP 의 이름(JSON)  (2) 직접 보낸 파일(이 컴퓨터용)
+  let buf: Buffer;
+  let fileName: string;
+  let uploadedKey = ""; // 보관함에 먼저 올린 ZIP 이름 (등록이 끝나면 지운다)
+  if ((req.headers.get("content-type") ?? "").includes("application/json")) {
+    const body = await req.json().catch(() => ({}));
+    const p = String(body.pathname ?? "");
+    if (!/^uploads\/[A-Za-z0-9_-]+\.zip$/.test(p)) {
+      return NextResponse.json({ error: "올린 ZIP 파일을 찾을 수 없습니다." }, { status: 400 });
+    }
+    const got = await getFile(p);
+    if (!got) return NextResponse.json({ error: "올린 ZIP 파일을 찾을 수 없습니다. 다시 올려 주세요." }, { status: 400 });
+    buf = got.data;
+    fileName = String(body.fileName ?? "upload.zip").slice(0, 200);
+    uploadedKey = p;
+  } else {
+    const form = await req.formData().catch(() => null);
+    const file = form?.get("zip");
+    if (!(file instanceof File)) {
+      return NextResponse.json({ error: "ZIP 파일을 선택하세요." }, { status: 400 });
+    }
+    buf = Buffer.from(await file.arrayBuffer());
+    fileName = file.name;
   }
-
-  const buf = Buffer.from(await file.arrayBuffer());
+  const file = { name: fileName };
   let zip: AdmZip;
   try {
     zip = new AdmZip(buf);
@@ -180,33 +171,22 @@ export async function POST(req: Request) {
       ![codeCol, nameCol, brandCol, colorCol, retailCol, categoryCol, wholesaleCol, sizeOneCol, seasonCol].includes(i)
     );
 
-  // 이미지 폴더 정리: 원본 폴더명 그대로 보존 (한글 포함)
-  // imgFolderFiles: 원본폴더명 → 파일목록
-  // imgFolderData:  원본폴더명 → { 파일명 → Buffer }
-  const imgFolderFiles = new Map<string, string[]>();
-  const imgFolderData  = new Map<string, Map<string, Buffer>>();
-  for (const e of entries) {
-    if (!IMG_EXT.test(e.entryName)) continue;
-    const segs = e.entryName.replace(/\\/g, "/").split("/").filter(Boolean);
-    if (segs.length < 2) continue;
-    // 원본 폴더명은 clean() 없이 그대로 사용
-    const folderName = segs[segs.length - 2];
-    const fileName   = segs[segs.length - 1];
-    if (!folderName || !fileName) continue;
-    if (!imgFolderFiles.has(folderName)) imgFolderFiles.set(folderName, []);
-    if (!imgFolderData.has(folderName))  imgFolderData.set(folderName, new Map());
-    imgFolderFiles.get(folderName)!.push(fileName);
-    imgFolderData.get(folderName)!.set(fileName, e.getData());
-  }
+  // 이미지 폴더 정리: 원본 폴더명(한글 포함) → 사진 이름 목록. 사진 내용은 「등록하기」 때 꺼낸다.
+  const imgFolderFiles = new Map<string, string[]>(
+    Array.from(imagesByFolder(zip), ([folder, files]) => [folder, Array.from(files.keys())])
+  );
 
   // 작업 폴더 준비
   const job = await pool.query(
     "INSERT INTO upload_jobs (status, rows) VALUES ('preview','[]') RETURNING id"
   );
   const jobId = job.rows[0].id;
-  const storage = process.env.STORAGE_DIR || ".";
-  const jobDir = path.join(storage, "jobs", String(jobId));
-  await safeMkdir(jobDir);
+  // ZIP 을 저장해 두고, 「등록하기」를 누를 때 사진을 꺼내 저장한다.
+  let zipKey = uploadedKey;
+  if (!zipKey) {
+    zipKey = `jobs/${jobId}/upload.zip`;
+    await putFile(zipKey, buf, "application/zip");
+  }
 
   // imgFolderFiles 의 모든 원본 폴더명을 소문자·공백제거한 키로 빠른 조회용 맵 생성
   // 나중에 상품명으로 매칭할 때 사용
@@ -303,17 +283,13 @@ export async function POST(req: Request) {
       if (folderByNorm.has(nk)) { matchedFolder = folderByNorm.get(nk); break; }
     }
 
-    // 매칭된 폴더의 파일을 jobDir/code/ 아래에 저장 (confirm이 코드명으로 찾을 수 있게)
+    // 매칭된 폴더의 사진 이름만 적어 둔다. 실제 저장은 「등록하기」에서 한다.
     const images: string[] = [];
     if (matchedFolder) {
-      const files = (imgFolderFiles.get(matchedFolder) ?? []).sort();
-      await safeMkdir(path.join(jobDir, code));
+      const files = (imgFolderFiles.get(matchedFolder) ?? []).slice().sort();
       for (const f of files.slice(0, 50)) {
-        const data = imgFolderData.get(matchedFolder)?.get(f);
-        if (data) {
-          await safeWriteFile(path.join(jobDir, code, f), data);
-          images.push(f);
-        }
+        const safe = safeImageName(f);
+        if (safe && !images.includes(safe)) images.push(safe);
       }
     }
 
@@ -330,12 +306,13 @@ export async function POST(req: Request) {
       exists: existsSet.has(code),
       season,
       color,
+      folder: matchedFolder ?? "",
     });
   }
 
   await pool.query("UPDATE upload_jobs SET rows = $1, job_dir = $2 WHERE id = $3", [
     JSON.stringify(rows),
-    jobDir,
+    zipKey,
     jobId,
   ]);
 

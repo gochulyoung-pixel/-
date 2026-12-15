@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
-import path from "path";
-import fs from "fs/promises";
 import AdmZip from "adm-zip";
 import * as XLSX from "xlsx";
 import { db, pool } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { getFile, listFiles } from "@/lib/storage";
 
 type P = { code: string; name: string; brand: string; base_price: number; sizes: [string, number][] };
 
@@ -46,16 +45,15 @@ export async function GET(req: Request) {
   }
 
   const zip = new AdmZip();
-  const root = path.join(process.env.STORAGE_DIR || ".", "images");
 
   for (const p of rows) {
-    try {
-      const files = await fs.readdir(path.join(root, p.code));
-      for (const f of files) {
-        const buf = await fs.readFile(path.join(root, p.code, f));
-        zip.addFile(`${p.code}/${f}`, buf);
-      }
-    } catch {
+    const files = await listFiles(`images/${p.code}`).catch(() => [] as string[]);
+    let added = 0;
+    for (const f of files) {
+      const file = await getFile(`images/${p.code}/${f}`);
+      if (file) { zip.addFile(`${p.code}/${f}`, file.data); added++; }
+    }
+    if (!added) {
       // 이미지 없는 상품은 폴더만 추가해 표시
       zip.addFile(`${p.code}/이미지없음.txt`, Buffer.from("이 상품에는 등록된 이미지가 없습니다.", "utf8"));
     }

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatSizes, parseSizeCell } from "@/lib/sizes";
 import { splitColors } from "@/lib/colors";
+import { shrinkImage } from "@/lib/shrink-image";
 
 type P = {
   code: string; name: string; brand: string; category: string; color: string; season: string;
@@ -120,9 +121,19 @@ export default function AdminProductsPage() {
     setBusy(true); setErr(""); setMsg("");
     const fd = new FormData();
     for (const [k, v] of Object.entries(nf)) fd.append(k, v);
-    for (const f of files) fd.append("images", f);
+    let total = 0;
+    for (const f of files) {
+      const small = await shrinkImage(f, 1600, 800 * 1024);
+      total += small.size;
+      fd.append("images", small);
+    }
+    // 인터넷 서버(Vercel)는 한 번에 약 4.5MB 까지만 받는다
+    if (total > 4 * 1024 * 1024) {
+      setBusy(false);
+      return setErr("사진 용량이 너무 큽니다. 사진 수를 줄여 먼저 등록하고, 나머지는 ZIP 업로드로 올려 주세요.");
+    }
     const res = await fetch("/api/admin/products/new", { method: "POST", body: fd });
-    const data = await res.json().catch(() => ({}));
+    const data = await res.json().catch(() => ({ error: `서버 오류 (${res.status})` }));
     setBusy(false);
     if (res.ok) {
       setMsg(`등록했습니다: ${data.name} (코드 ${data.code}, 사진 ${data.images}장)`);

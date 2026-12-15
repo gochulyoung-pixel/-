@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
-import path from "path";
-import fs from "fs/promises";
 import { db, pool } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { parseSizeCell } from "@/lib/sizes";
 import { splitColors } from "@/lib/colors";
+import { deleteFolder } from "@/lib/storage";
 
 const NO_ADMIN = { error: "관리자 권한이 필요합니다." };
 
@@ -105,7 +104,6 @@ export async function DELETE(req: Request) {
   const res = await pool.query("DELETE FROM products WHERE code = $1", [code]);
   if (!res.rowCount) return NextResponse.json({ error: "상품이 없습니다." }, { status: 404 });
   await pool.query("DELETE FROM price_history WHERE code = $1", [code]);
-  const dir = path.join(process.env.STORAGE_DIR || ".", "images", code);
-  await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+  await deleteFolder(`images/${code}`).catch(() => {});
   return NextResponse.json({ ok: true });
 }

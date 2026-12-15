@@ -1,35 +1,18 @@
 import { NextResponse } from "next/server";
-import path from "path";
-import fs from "fs/promises";
+import AdmZip from "adm-zip";
 import { db, pool } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
+import { contentTypeOf, deleteFile, deleteFolder, getFile, putFile } from "@/lib/storage";
+import { imagesByFolder } from "@/lib/zipimages";
+
+// Vercel 에서 사진을 많이 저장할 시간 (무료 요금제 최대 5분)
+export const maxDuration = 300;
 
 type Row = {
   code: string; name: string; brand: string; category: string; basePrice: number;
-  sizes: [string, number][]; images: string[]; errors: string[]; season?: string; color?: string; exists?: boolean;
+  sizes: [string, number][]; images: string[]; errors: string[]; season?: string; color?: string;
+  exists?: boolean; folder?: string;
 };
-
-// 한글 경로를 Windows에서 안전하게 처리하기 위해 Buffer.from() 사용
-async function safeMkdir(dir: string) {
-  await fs.mkdir(Buffer.from(dir, "utf8"), { recursive: true });
-}
-
-async function safeRm(dir: string) {
-  await fs.rm(Buffer.from(dir, "utf8"), { recursive: true, force: true });
-}
-
-async function safeCopyFile(src: string, dest: string) {
-  await fs.copyFile(Buffer.from(src, "utf8"), Buffer.from(dest, "utf8"));
-}
-
-async function safeReaddir(dir: string): Promise<string[]> {
-  try {
-    const result = await fs.readdir(Buffer.from(dir, "utf8"));
-    return result.map((r) => (Buffer.isBuffer(r) ? (r as Buffer).toString("utf8") : String(r)));
-  } catch {
-    return [];
-  }
-}
 
 export async function POST(req: Request) {
   await db();
@@ -44,111 +27,104 @@ export async function POST(req: Request) {
     : "replace";
   if (!jobId) return NextResponse.json({ error: "잘못된 요청입니다." }, { status: 400 });
 
-  const jobRes = await pool.query(
-    "SELECT rows, job_dir, status FROM upload_jobs WHERE id = $1",
+  // 같은 작업을 두 번 등록하지 않도록 먼저 「처리 중」으로 바꾼다
+  const claim = await pool.query(
+    "UPDATE upload_jobs SET status = 'saving' WHERE id = $1 AND status = 'preview' RETURNING rows, job_dir",
     [jobId]
   );
-  const job = jobRes.rows[0];
-  if (!job || job.status !== "preview") {
-    return NextResponse.json({ error: "확인할 업로드 작업이 없습니다." }, { status: 404 });
+  const job = claim.rows[0];
+  if (!job) {
+    return NextResponse.json({ error: "확인할 업로드 작업이 없습니다. 이미 등록했거나 다시 올려야 합니다." }, { status: 404 });
   }
-
   const rows = (job.rows ?? []) as Row[];
-  const storage = process.env.STORAGE_DIR || ".";
-  const imagesRoot = path.join(storage, "images");
-  const jobDir = String(job.job_dir ?? "");
+  const zipKey = String(job.job_dir ?? "");
+
+  // 미리보기 때 저장해 둔 ZIP 에서 사진을 꺼낸다
+  let folders = new Map<string, Map<string, AdmZip.IZipEntry>>();
+  if (rows.some((r) => r.errors.length === 0 && r.images.length > 0)) {
+    const z = /\.zip$/i.test(zipKey) ? await getFile(zipKey) : null;
+    if (!z) {
+      await pool.query("UPDATE upload_jobs SET status = 'preview' WHERE id = $1", [jobId]);
+      return NextResponse.json({ error: "올린 ZIP 파일을 찾을 수 없습니다. ZIP 을 다시 올려 주세요." }, { status: 400 });
+    }
+    folders = imagesByFolder(new AdmZip(z.data));
+  }
 
   let created = 0;
   let updated = 0;
+  let photoFails = 0;
   const skipped = rows.filter((r) => r.errors.length > 0).length;
   let conflicts = 0;
 
-  for (const r of rows) {
-    if (r.errors.length > 0) continue;
-    const old = await pool.query(
-      "SELECT base_price, images FROM products WHERE code = $1",
-      [r.code]
-    ).then((res) => res.rows[0]);
+  try {
+    for (const r of rows) {
+      if (r.errors.length > 0) continue;
+      const old = (await pool.query("SELECT base_price, images FROM products WHERE code = $1", [r.code])).rows[0];
 
-    // 미리 볼 때는 새 상품이었는데 그 사이 같은 코드가 생겼다면 덮어쓰지 않고 건너뛴다
-    if (!r.exists && old) {
-      conflicts++;
-      continue;
-    }
+      // 미리 볼 때는 새 상품이었는데 그 사이 같은 코드가 생겼다면 덮어쓰지 않고 건너뛴다
+      if (!r.exists && old) {
+        conflicts++;
+        continue;
+      }
 
-    // 이미지 파일 처리 (한글 경로 포함)
-    let finalImages: string[] = r.images;
-    const targetDir = path.join(imagesRoot, r.code);
-    try {
+      // 사진: ZIP 에 이 상품 사진이 있을 때만 바꾼다. (없으면 기존 사진을 그대로 둔다)
       const oldImages: string[] = (old?.images ?? []) as string[];
-      if (old) {
-        if (imageMode === "keep" && oldImages.length > 0) finalImages = oldImages;
-        if (imageMode === "append") finalImages = Array.from(new Set([...oldImages, ...r.images]));
-      }
-      if (imageMode === "replace") {
-        await safeRm(targetDir);
-      }
-      await safeMkdir(targetDir);
+      const entries = folders.get(r.folder ?? "");
+      const newNames = r.images.filter((n) => entries?.has(n));
+      let finalImages = oldImages;
+      if (newNames.length > 0) {
+        let toWrite = newNames;
+        if (old && imageMode === "keep" && oldImages.length > 0) toWrite = [];
+        else if (old && imageMode === "append") toWrite = newNames.filter((n) => !oldImages.includes(n));
+        else if (old && imageMode === "replace") await deleteFolder(`images/${r.code}`);
 
-      // jobs 폴더에서 실제 파일 목록 읽기 (한글 폴더명 대응)
-      const jobCodeDir = path.join(jobDir, r.code);
-      const actualFiles = await safeReaddir(jobCodeDir);
-
-      const writeNeeded = imageMode === "replace" || !old || (old.images ?? []).length === 0
-        ? actualFiles
-        : actualFiles.filter((f) => !(old.images as string[]).includes(f));
-
-      const copiedFiles: string[] = [];
-      for (const f of writeNeeded) {
-        const src  = path.join(jobCodeDir, f);
-        const dest = path.join(targetDir, f);
-        try {
-          await safeCopyFile(src, dest);
-          copiedFiles.push(f);
-        } catch {
-          // 복사 실패 파일은 건너뜀
+        const written: string[] = [];
+        for (const n of toWrite) {
+          try {
+            await putFile(`images/${r.code}/${n}`, entries!.get(n)!.getData(), contentTypeOf(n));
+            written.push(n);
+          } catch {
+            photoFails++;
+          }
         }
+        if (!old || imageMode === "replace") finalImages = written;
+        else if (imageMode === "append") finalImages = Array.from(new Set([...oldImages, ...written]));
+        else finalImages = oldImages.length > 0 ? oldImages : written; // keep
       }
 
-      // 최종 이미지 목록: 실제 복사된 파일로 갱신
-      if (imageMode === "replace") {
-        finalImages = copiedFiles;
-      } else if (imageMode === "append") {
-        finalImages = Array.from(new Set([...(old?.images ?? []), ...copiedFiles]));
-      } else if (!old || (old.images ?? []).length === 0) {
-        finalImages = copiedFiles;
-      }
-    } catch {
-      // 폴더 오류가 있어도 상품 등록은 계속
-      finalImages = [];
-    }
+      // 업로드한 브랜드는 브랜드 목록에도 자동 등록
+      await pool.query("INSERT INTO brands (name) VALUES ($1) ON CONFLICT (name) DO NOTHING", [r.brand]);
 
-    // 업로드한 브랜드는 브랜드 목록에도 자동 등록
-    await pool.query("INSERT INTO brands (name) VALUES ($1) ON CONFLICT (name) DO NOTHING", [r.brand]);
-
-    if (old) {
-      const oldBase = old.base_price;
-      await pool.query(
-        `UPDATE products SET name=$1, brand=$2, category=$3, base_price=$4, sizes=$5, images=$6, season=$7, color=$8, visible=true WHERE code=$9`,
-        [r.name, r.brand, r.category, r.basePrice, JSON.stringify(r.sizes), JSON.stringify(finalImages), r.season ?? "", r.color ?? "", r.code]
-      );
-      if (oldBase !== r.basePrice) {
+      if (old) {
+        const oldBase = old.base_price;
         await pool.query(
-          "INSERT INTO price_history (code, old_price, new_price, changed_by) VALUES ($1,$2,$3,$4)",
-          [r.code, oldBase, r.basePrice, session.username]
+          `UPDATE products SET name=$1, brand=$2, category=$3, base_price=$4, sizes=$5, images=$6, season=$7, color=$8, visible=true WHERE code=$9`,
+          [r.name, r.brand, r.category, r.basePrice, JSON.stringify(r.sizes), JSON.stringify(finalImages), r.season ?? "", r.color ?? "", r.code]
         );
+        if (oldBase !== r.basePrice) {
+          await pool.query(
+            "INSERT INTO price_history (code, old_price, new_price, changed_by) VALUES ($1,$2,$3,$4)",
+            [r.code, oldBase, r.basePrice, session.username]
+          );
+        }
+        updated++;
+      } else {
+        await pool.query(
+          `INSERT INTO products (code, name, brand, category, base_price, sizes, images, season, color)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+          [r.code, r.name, r.brand, r.category, r.basePrice, JSON.stringify(r.sizes), JSON.stringify(finalImages), r.season ?? "", r.color ?? ""]
+        );
+        created++;
       }
-      updated++;
-    } else {
-      await pool.query(
-        `INSERT INTO products (code, name, brand, category, base_price, sizes, images, season, color)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-        [r.code, r.name, r.brand, r.category, r.basePrice, JSON.stringify(r.sizes), JSON.stringify(finalImages), r.season ?? "", r.color ?? ""]
-      );
-      created++;
     }
+  } catch (e) {
+    // 중간에 멈추면 다시 등록할 수 있게 되돌린다 (이미 등록된 상품은 다음 등록 때 「갱신」된다)
+    await pool.query("UPDATE upload_jobs SET status = 'preview' WHERE id = $1", [jobId]);
+    console.error("upload confirm failed", e);
+    return NextResponse.json({ error: `등록 중 오류가 났습니다. 등록된 ${created + updated}개는 저장됐습니다. 다시 눌러 주세요.` }, { status: 500 });
   }
 
   await pool.query("UPDATE upload_jobs SET status = 'done' WHERE id = $1", [jobId]);
-  return NextResponse.json({ ok: true, created, updated, skipped: skipped + conflicts, conflicts });
+  if (/\.zip$/i.test(zipKey)) await deleteFile(zipKey); // 다 쓴 ZIP 은 지운다
+  return NextResponse.json({ ok: true, created, updated, skipped: skipped + conflicts, conflicts, photoFails });
 }

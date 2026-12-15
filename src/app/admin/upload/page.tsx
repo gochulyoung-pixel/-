@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { upload as blobUpload } from "@vercel/blob/client";
 
 type Row = {
   code: string; name: string; brand: string; basePrice: number;
@@ -16,17 +17,45 @@ export default function AdminUploadPage() {
   const [imageMode, setImageMode] = useState("replace");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+  const [progress, setProgress] = useState<number | null>(null);
 
   async function upload() {
     if (!file) return;
-    setBusy(true); setErr(""); setMsg(""); setJob(null);
-    const fd = new FormData();
-    fd.append("zip", file);
-    const res = await fetch("/api/admin/upload", { method: "POST", body: fd });
-    const data = await res.json();
-    setBusy(false);
-    if (res.ok) setJob(data);
-    else setErr(data.error ?? "업로드에 실패했습니다.");
+    setBusy(true); setErr(""); setMsg(""); setJob(null); setProgress(null);
+    try {
+      // Vercel 이면 ZIP 을 사진 보관함으로 바로 올린다 (서버는 한 번에 4.5MB 까지만 받기 때문)
+      const mode = await fetch("/api/admin/upload/blob").then((r) => (r.ok ? r.json() : { blob: false })).catch(() => ({ blob: false }));
+      let res: Response;
+      if (mode.blob) {
+        const rand = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+        const pathname = `uploads/${rand}.zip`;
+        setProgress(0);
+        await blobUpload(pathname, file, {
+          access: "private",
+          handleUploadUrl: "/api/admin/upload/blob",
+          contentType: "application/zip",
+          multipart: file.size > 20 * 1024 * 1024,
+          onUploadProgress: (p) => setProgress(Math.round(p.percentage)),
+        });
+        setProgress(100);
+        res = await fetch("/api/admin/upload", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pathname, fileName: file.name }),
+        });
+      } else {
+        const fd = new FormData();
+        fd.append("zip", file);
+        res = await fetch("/api/admin/upload", { method: "POST", body: fd });
+      }
+      const data = await res.json().catch(() => ({ error: `서버 오류 (${res.status})` }));
+      if (res.ok) setJob(data);
+      else setErr(data.error ?? "업로드에 실패했습니다.");
+    } catch (e) {
+      setErr(`업로드에 실패했습니다. ${(e as Error).message ?? ""}`);
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function confirm() {
@@ -42,6 +71,7 @@ export default function AdminUploadPage() {
     if (res.ok) {
       setMsg(
         `등록 완료: 신규 ${data.created}개, 갱신 ${data.updated}개, 건너뜀 ${data.skipped}개.` +
+        (data.photoFails > 0 ? ` (사진 ${data.photoFails}장은 저장하지 못했습니다. 다시 올려 주세요.)` : "") +
         (data.conflicts > 0 ? ` (그 사이 같은 상품코드가 생겨 건너뛴 ${data.conflicts}개는 다시 올려 주세요.)` : "")
       );
       setJob(null);
@@ -63,8 +93,13 @@ export default function AdminUploadPage() {
           className="mt-3 block w-full text-sm" />
         <button type="button" onClick={upload} disabled={!file || busy}
           className="mt-4 rounded-full bg-brand-coral px-6 py-2.5 text-sm font-bold text-white disabled:opacity-40">
-          {busy ? "분석 중..." : "② 올리고 자동 분석하기"}
+          {busy ? (progress !== null && progress < 100 ? `올리는 중... ${progress}%` : "분석 중...") : "② 올리고 자동 분석하기"}
         </button>
+        {busy && progress !== null && (
+          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-brand-cream" aria-label="올리는 중">
+            <div className="h-full bg-brand-coral transition-all" style={{ width: `${progress}%` }} />
+          </div>
+        )}
         {err && <p className="mt-3 text-sm font-semibold text-brand-coral">{err}</p>}
         {msg && <p className="mt-3 text-sm font-semibold text-brand-charcoal">{msg}</p>}
       </div>
