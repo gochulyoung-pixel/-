@@ -19,8 +19,8 @@ export async function GET(
   return new Response(new Uint8Array(f.data), {
     headers: {
       "Content-Type": f.contentType,
-      // 사진을 바꾸거나 지우면 5분 안에 반영되도록 짧게 저장한다
-      "Cache-Control": "public, max-age=300, s-maxage=300",
+      // 사진은 1일 동안 저장해 두고 빨리 보여 준다. 바뀐 사진은 하루 안에 반영된다
+      "Cache-Control": "public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800",
     },
   });
 }
