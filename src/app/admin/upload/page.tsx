@@ -49,8 +49,10 @@ export default function AdminUploadPage() {
         res = await fetch("/api/admin/upload", { method: "POST", body: fd });
       }
       const data = await res.json().catch(() => ({ error: `서버 오류 (${res.status})` }));
-      if (res.ok) setJob(data);
-      else setErr(data.error ?? "업로드에 실패했습니다.");
+      if (res.ok) {
+        setJob(data);
+        setMsg("✅ 업로드와 분석이 끝났습니다. 아래 미리보기를 확인하고 맨 아래 「전체 상품 및 가격 등록하기」를 눌러 주세요.");
+      } else setErr(data.error ?? "업로드에 실패했습니다.");
     } catch (e) {
       setErr(`업로드에 실패했습니다. ${(e as Error).message ?? ""}`);
     } finally {
@@ -93,7 +95,7 @@ export default function AdminUploadPage() {
           className="mt-3 block w-full text-sm" />
         <button type="button" onClick={upload} disabled={!file || busy}
           className="mt-4 rounded-full bg-brand-coral px-6 py-2.5 text-sm font-bold text-white disabled:opacity-40">
-          {busy ? (progress !== null && progress < 100 ? `올리는 중... ${progress}%` : "분석 중...") : "② 올리고 자동 분석하기"}
+          {busy ? (progress !== null && progress < 100 ? `올리는 중... ${progress}%` : "올리기 완료! 분석 중...") : "② 올리고 자동 분석하기"}
         </button>
         {busy && progress !== null && (
           <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-brand-cream" aria-label="올리는 중">
@@ -101,7 +103,7 @@ export default function AdminUploadPage() {
           </div>
         )}
         {err && <p className="mt-3 text-sm font-semibold text-brand-coral">{err}</p>}
-        {msg && <p className="mt-3 text-sm font-semibold text-brand-charcoal">{msg}</p>}
+        {msg && <p className="mt-3 rounded-xl bg-green-50 px-4 py-3 text-sm font-bold text-green-800">{msg}</p>}
       </div>
 
       {job && (
