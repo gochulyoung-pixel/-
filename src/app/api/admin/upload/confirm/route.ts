@@ -29,7 +29,7 @@ export async function POST(req: Request) {
 
   // 같은 작업을 두 번 등록하지 않도록 먼저 「처리 중」으로 바꾼다
   const claim = await pool.query(
-    "UPDATE upload_jobs SET status = 'saving' WHERE id = $1 AND status = 'preview' RETURNING rows, job_dir",
+    "UPDATE upload_jobs SET status = 'saving' WHERE id = $1 AND (status = 'preview' OR (status = 'saving' AND created_at < now() - interval '6 minutes')) RETURNING rows, job_dir",
     [jobId]
   );
   const job = claim.rows[0];
@@ -78,15 +78,22 @@ export async function POST(req: Request) {
         else if (old && imageMode === "append") toWrite = newNames.filter((n) => !oldImages.includes(n));
         else if (old && imageMode === "replace") await deleteFolder(`images/${r.code}`);
 
-        const written: string[] = [];
-        for (const n of toWrite) {
-          try {
-            await putFile(`images/${r.code}/${n}`, entries!.get(n)!.getData(), contentTypeOf(n));
-            written.push(n);
-          } catch {
-            photoFails++;
+        // 사진을 한 장씩 올리면 느려서 5분을 넘기므로, 8장씩 동시에 올린다
+        const ok = new Set<string>();
+        let next = 0;
+        const worker = async () => {
+          while (next < toWrite.length) {
+            const n = toWrite[next++];
+            try {
+              await putFile(`images/${r.code}/${n}`, entries!.get(n)!.getData(), contentTypeOf(n));
+              ok.add(n);
+            } catch {
+              photoFails++;
+            }
           }
-        }
+        };
+        await Promise.all(Array.from({ length: Math.min(8, toWrite.length) }, worker));
+        const written = toWrite.filter((n) => ok.has(n)); // 원래 순서 유지
         if (!old || imageMode === "replace") finalImages = written;
         else if (imageMode === "append") finalImages = Array.from(new Set([...oldImages, ...written]));
         else finalImages = oldImages.length > 0 ? oldImages : written; // keep
