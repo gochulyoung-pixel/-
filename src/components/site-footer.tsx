@@ -1,4 +1,5 @@
 import Link from "next/link";
+import VisitorCount from "./visitor-count";
 
 export default function SiteFooter() {
   return (
@@ -35,6 +36,9 @@ export default function SiteFooter() {
             <li>교환 및 반품 안내</li>
           </ul>
         </div>
+      </div>
+      <div className="mx-auto max-w-6xl px-4 pb-8">
+        <VisitorCount />
       </div>
     </footer>
   );
