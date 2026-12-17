@@ -5,6 +5,31 @@
 import path from "path";
 import fs from "fs/promises";
 import { copy, del, get, list, put } from "@vercel/blob";
+import {
+  S3Client, PutObjectCommand, GetObjectCommand, ListObjectsV2Command,
+  DeleteObjectCommand, DeleteObjectsCommand, CopyObjectCommand,
+} from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+
+// Cloudflare R2 (무료 한도가 큰 사진 보관함). R2_BUCKET 이 있으면 가장 먼저 쓴다.
+export const usingR2 = () =>
+  !!(process.env.R2_BUCKET && process.env.R2_ENDPOINT && process.env.R2_ACCESS_KEY_ID && process.env.R2_SECRET_ACCESS_KEY);
+let _s3: S3Client | null = null;
+const s3 = () =>
+  (_s3 ??= new S3Client({
+    region: "auto",
+    endpoint: process.env.R2_ENDPOINT,
+    forcePathStyle: true,
+    credentials: { accessKeyId: process.env.R2_ACCESS_KEY_ID!, secretAccessKey: process.env.R2_SECRET_ACCESS_KEY! },
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    responseChecksumValidation: "WHEN_REQUIRED",
+  }));
+const bucket = () => process.env.R2_BUCKET!;
+
+/** 관리자 브라우저가 ZIP 을 R2 에 바로 올릴 수 있는 잠깐 쓰는 주소 (10분) */
+export async function presignUpload(k: string, contentType: string) {
+  return getSignedUrl(s3(), new PutObjectCommand({ Bucket: bucket(), Key: k, ContentType: contentType }), { expiresIn: 600 });
+}
 
 // Vercel 이 보관함을 연결하면 BLOB_READ_WRITE_TOKEN 또는 BLOB_STORE_ID(+ 자동 로그인 열쇠)를 넣어 준다.
 export const usingBlob = () => !!(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
@@ -30,6 +55,10 @@ export function key(...parts: string[]): string {
 const localPath = (k: string) => Buffer.from(path.join(localRoot(), ...k.split("/")), "utf8");
 
 export async function putFile(k: string, data: Buffer | Uint8Array, contentType = contentTypeOf(k)) {
+  if (usingR2()) {
+    await s3().send(new PutObjectCommand({ Bucket: bucket(), Key: k, Body: data, ContentType: contentType }));
+    return;
+  }
   if (usingBlob()) {
     await put(k, Buffer.from(data), {
       access: access(), contentType, addRandomSuffix: false, allowOverwrite: true,
@@ -44,6 +73,15 @@ export async function putFile(k: string, data: Buffer | Uint8Array, contentType 
 
 // 파일 읽기. 없으면 null.
 export async function getFile(k: string): Promise<{ data: Buffer; contentType: string } | null> {
+  if (usingR2()) {
+    try {
+      const r = await s3().send(new GetObjectCommand({ Bucket: bucket(), Key: k }));
+      if (!r.Body) return null;
+      return { data: Buffer.from(await r.Body.transformToByteArray()), contentType: r.ContentType || contentTypeOf(k) };
+    } catch {
+      return null;
+    }
+  }
   if (usingBlob()) {
     const r = await get(k, { access: access() }).catch(() => null);
     if (!r || r.statusCode !== 200 || !r.stream) return null;
@@ -60,6 +98,19 @@ export async function getFile(k: string): Promise<{ data: Buffer; contentType: s
 // 폴더 바로 아래의 파일 이름들
 export async function listFiles(prefix: string): Promise<string[]> {
   const p = key(prefix) + "/";
+  if (usingR2()) {
+    const names: string[] = [];
+    let token: string | undefined;
+    do {
+      const r = await s3().send(new ListObjectsV2Command({ Bucket: bucket(), Prefix: p, ContinuationToken: token }));
+      for (const o of r.Contents ?? []) {
+        const rest = (o.Key ?? "").slice(p.length);
+        if (rest && !rest.includes("/")) names.push(rest);
+      }
+      token = r.IsTruncated ? r.NextContinuationToken : undefined;
+    } while (token);
+    return names;
+  }
   if (usingBlob()) {
     const names: string[] = [];
     let cursor: string | undefined;
@@ -84,6 +135,16 @@ export async function listFiles(prefix: string): Promise<string[]> {
 // 폴더 통째로 지우기 (그 아래 모든 파일)
 export async function deleteFolder(prefix: string) {
   const p = key(prefix) + "/";
+  if (usingR2()) {
+    let token: string | undefined;
+    do {
+      const r = await s3().send(new ListObjectsV2Command({ Bucket: bucket(), Prefix: p, ContinuationToken: token }));
+      const keys = (r.Contents ?? []).map((o) => ({ Key: o.Key! }));
+      if (keys.length) await s3().send(new DeleteObjectsCommand({ Bucket: bucket(), Delete: { Objects: keys, Quiet: true } }));
+      token = r.IsTruncated ? r.NextContinuationToken : undefined;
+    } while (token);
+    return;
+  }
   if (usingBlob()) {
     let cursor: string | undefined;
     do {
@@ -97,6 +158,10 @@ export async function deleteFolder(prefix: string) {
 }
 
 export async function deleteFile(k: string) {
+  if (usingR2()) {
+    await s3().send(new DeleteObjectCommand({ Bucket: bucket(), Key: k })).catch(() => {});
+    return;
+  }
   if (usingBlob()) {
     await del(k).catch(() => {});
     return;
@@ -105,6 +170,10 @@ export async function deleteFile(k: string) {
 }
 
 export async function copyFile(from: string, to: string) {
+  if (usingR2()) {
+    await s3().send(new CopyObjectCommand({ Bucket: bucket(), Key: to, CopySource: `${bucket()}/${from}`, ContentType: contentTypeOf(to), MetadataDirective: "REPLACE" }));
+    return;
+  }
   if (usingBlob()) {
     await copy(from, to, { access: access(), addRandomSuffix: false, allowOverwrite: true, contentType: contentTypeOf(to) });
     return;

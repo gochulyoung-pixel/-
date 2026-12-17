@@ -30,13 +30,32 @@ export default function AdminUploadPage() {
         const rand = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
         const pathname = `uploads/${rand}.zip`;
         setProgress(0);
-        await blobUpload(pathname, file, {
-          access: "private",
-          handleUploadUrl: "/api/admin/upload/blob",
-          contentType: "application/zip",
-          multipart: file.size > 20 * 1024 * 1024,
-          onUploadProgress: (p) => setProgress(Math.round(p.percentage)),
-        });
+        if (mode.r2) {
+          // R2: 받은 임시 주소로 브라우저가 ZIP 을 바로 올린다
+          const pre = await fetch("/api/admin/upload/blob", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ pathname }),
+          }).then((r) => r.json());
+          if (!pre.url) throw new Error(pre.error ?? "업로드 준비에 실패했습니다.");
+          await new Promise<void>((resolve, reject) => {
+            const x = new XMLHttpRequest();
+            x.open("PUT", pre.url);
+            x.setRequestHeader("Content-Type", "application/zip");
+            x.upload.onprogress = (e) => { if (e.lengthComputable) setProgress(Math.round((e.loaded / e.total) * 100)); };
+            x.onload = () => (x.status >= 200 && x.status < 300 ? resolve() : reject(new Error(`보관함 오류 (${x.status})`)));
+            x.onerror = () => reject(new Error("보관함에 올리지 못했습니다. (네트워크 또는 CORS)"));
+            x.send(file);
+          });
+        } else {
+          await blobUpload(pathname, file, {
+            access: "private",
+            handleUploadUrl: "/api/admin/upload/blob",
+            contentType: "application/zip",
+            multipart: file.size > 20 * 1024 * 1024,
+            onUploadProgress: (p) => setProgress(Math.round(p.percentage)),
+          });
+        }
         setProgress(100);
         res = await fetch("/api/admin/upload", {
           method: "POST",
