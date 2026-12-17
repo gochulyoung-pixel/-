@@ -17,7 +17,7 @@ export default function VisitorCount() {
     <p className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-1.5 text-xs text-brand-muted">
       <span>오늘 <b className="text-brand-charcoal">{c.today.toLocaleString()}</b></span>
       <span aria-hidden>·</span>
-      <span>전체 <b className="text-brand-charcoal">{c.total.toLocaleString()}</b></span>
+      <span>누적 <b className="text-brand-charcoal">{c.total.toLocaleString()}</b></span>
     </p>
   );
 }
