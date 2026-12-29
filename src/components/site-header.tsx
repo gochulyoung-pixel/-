@@ -18,13 +18,15 @@ export default async function SiteHeader() {
         </div>
       )}
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-3">
-        <Link href="/" className="flex items-center gap-2">
+        {/* 로고는 일부러 <a> 를 쓴다: 누르면 페이지를 통째로 새로 불러와 맨 위 첫 화면이 나온다 */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/" className="flex items-center gap-2">
           <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-coral text-lg font-bold text-white">
             꼬
           </span>
           <span className="text-lg font-extrabold tracking-tight text-brand-charcoal">꼬마깜뽀</span>
           <span className="hidden text-xs text-brand-muted sm:inline">아동복 도매 플랫폼</span>
-        </Link>
+        </a>
 
         <nav className="order-3 flex w-full flex-wrap gap-4 text-sm font-semibold text-brand-charcoal md:order-none md:w-auto">
           {navLinks.map((l) => (
