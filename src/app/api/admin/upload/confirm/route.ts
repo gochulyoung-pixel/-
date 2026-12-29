@@ -4,6 +4,7 @@ import { db, pool } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { contentTypeOf, deleteFile, deleteFolder, getFile, putFile } from "@/lib/storage";
 import { imagesByFolder } from "@/lib/zipimages";
+import { notifyNewProducts } from "@/lib/push";
 
 // Vercel 에서 사진을 많이 저장할 시간 (무료 요금제 최대 5분)
 export const maxDuration = 300;
@@ -133,5 +134,10 @@ export async function POST(req: Request) {
 
   await pool.query("UPDATE upload_jobs SET status = 'done' WHERE id = $1", [jobId]);
   if (/\.zip$/i.test(zipKey)) await deleteFile(zipKey); // 다 쓴 ZIP 은 지운다
-  return NextResponse.json({ ok: true, created, updated, skipped: skipped + conflicts, conflicts, photoFails });
+  // 새 상품이 있으면 알림을 신청한 사람들에게 신상 알림을 보낸다 (실패해도 등록은 그대로 성공)
+  let pushed = 0;
+  if (created > 0) {
+    try { pushed = (await notifyNewProducts(created)).sent; } catch (e) { console.error("push failed", e); }
+  }
+  return NextResponse.json({ ok: true, created, updated, skipped: skipped + conflicts, conflicts, photoFails, pushed });
 }

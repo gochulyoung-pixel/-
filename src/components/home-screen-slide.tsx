@@ -1,3 +1,5 @@
+import NotifyButton from "./notify-button";
+
 // 두 번째 배너: 홈 화면에 추가하고 신상 알림 받기 (그림은 모두 화면 안에서 그린다)
 function Phone({ children }: { children: React.ReactNode }) {
   return (
@@ -30,6 +32,7 @@ export default function HomeScreenSlide() {
         </h2>
         <p className="mt-3 text-sm font-semibold text-brand-charcoal">신상 올라오면 바로 알려드려요</p>
         <p className="mt-2 text-xs font-bold text-indigo-600">안드로이드: 오른쪽 위 ⋮ 메뉴 → 홈 화면에 추가</p>
+        <div className="mt-4"><NotifyButton /></div>
       </div>
 
       <div className="flex items-start justify-center gap-2 md:gap-3">
