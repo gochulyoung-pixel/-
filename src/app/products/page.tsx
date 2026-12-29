@@ -6,7 +6,7 @@ import NewBadge from "@/components/new-badge";
 
 type P = {
   code: string; name: string; brand: string; category: string; base_price: number;
-  sizes: [string, number][]; images: string[]; sold_out: boolean; is_new: boolean;
+  sizes: [string, number][]; images: string[]; sold_out: boolean; is_new: boolean; day: string;
 };
 
 type SearchParams = Promise<{ q?: string; sort?: string; category?: string; b?: string }>;
@@ -57,6 +57,7 @@ export default async function ProductsPage({
     await pool.query(
       `SELECT p.code, p.name, p.brand, p.category, p.base_price, p.sizes, p.images, p.sold_out,
               (p.created_at > now() - ($3 || ' days')::interval) AS is_new,
+              to_char(p.created_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD') AS day,
               COALESCE((SELECT SUM(oi.qty) FROM order_items oi WHERE oi.code = p.code), 0)::int AS qty
        FROM products p
        WHERE ${baseWhere} AND ($5 = '' OR p.category = $5)
@@ -75,6 +76,49 @@ export default async function ProductsPage({
     if (c) sp.set("category", c);
     const qs = sp.toString();
     return "/products" + (qs ? `?${qs}` : "");
+  }
+
+  // 상품 카드 한 개
+  const card = (p: P) => (
+    <Link key={p.code} href={`/products/${p.code}`} className="block">
+      <div className="relative overflow-hidden rounded-lg bg-brand-cream/70">
+        {p.images && p.images.length > 0 ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={`/api/img/${p.code}/${p.images[0]}`} alt={p.name} className="aspect-square w-full object-cover" />
+        ) : (
+          <div className="flex aspect-square items-center justify-center text-xs text-brand-muted">
+            상품 사진 준비중
+          </div>
+        )}
+        {p.is_new && <NewBadge />}
+      </div>
+      <p className="mt-2 text-sm font-bold text-brand-charcoal">
+        <span className="text-brand-coral">[{p.brand}]</span> {p.name}
+        {p.is_new && <span className="ml-1 text-[10px] font-extrabold italic text-red-700">NEW</span>}
+        {p.sold_out ? <span className="ml-1 text-xs text-brand-muted">(품절)</span> : null}
+      </p>
+      <p className="mt-0.5 text-xs text-brand-muted">{p.category} · {p.code}</p>
+      <p className="mt-1 text-sm font-extrabold text-brand-charcoal">
+        {approved ? formatWon(p.base_price) : formatWon(null)}
+      </p>
+    </Link>
+  );
+
+  // 브랜드를 눌러 들어오면 올린 날짜별로 묶어 「12월 27일 신상」 제목을 붙인다 (최신순일 때)
+  const groupByDay = !!brandName && order === "latest";
+  const thisYear = new Date().toLocaleDateString("sv", { timeZone: "Asia/Seoul" }).slice(0, 4);
+  const groups: { day: string; label: string; items: P[] }[] = [];
+  if (groupByDay) {
+    for (const p of products) {
+      let g = groups.find((x) => x.day === p.day);
+      if (!g) {
+        const [y, m, d] = p.day.split("-").map(Number);
+        g = { day: p.day, label: `${String(y) === thisYear ? "" : `${y}년 `}${m}월 ${d}일 신상`, items: [] };
+        groups.push(g);
+      }
+      g.items.push(p);
+    }
+    groups.sort((a, b) => (a.day < b.day ? 1 : -1)); // 최근 날짜가 위로
   }
 
   const title = brandName ? `${brandName} 상품` : keyword ? `"${keyword}" 검색 결과` : onlyNew ? "신상품" : "전체 상품";
@@ -122,32 +166,16 @@ export default async function ProductsPage({
         ))}
       </div>
 
-      <div className="mt-8 grid grid-cols-2 gap-4 md:grid-cols-5">
-        {products.map((p) => (
-          <Link key={p.code} href={`/products/${p.code}`} className="block">
-            <div className="relative overflow-hidden rounded-lg bg-brand-cream/70">
-              {p.images && p.images.length > 0 ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={`/api/img/${p.code}/${p.images[0]}`} alt={p.name} className="aspect-square w-full object-cover" />
-              ) : (
-                <div className="flex aspect-square items-center justify-center text-xs text-brand-muted">
-                  상품 사진 준비중
-                </div>
-              )}
-              {p.is_new && <NewBadge />}
-            </div>
-            <p className="mt-2 text-sm font-bold text-brand-charcoal">
-              <span className="text-brand-coral">[{p.brand}]</span> {p.name}
-              {p.is_new && <span className="ml-1 text-[10px] font-extrabold italic text-red-700">NEW</span>}
-              {p.sold_out ? <span className="ml-1 text-xs text-brand-muted">(품절)</span> : null}
-            </p>
-            <p className="mt-0.5 text-xs text-brand-muted">{p.category} · {p.code}</p>
-            <p className="mt-1 text-sm font-extrabold text-brand-charcoal">
-              {approved ? formatWon(p.base_price) : formatWon(null)}
-            </p>
-          </Link>
-        ))}
-      </div>
+      {groupByDay ? (
+        groups.map((g) => (
+          <section key={g.day} className="mt-8">
+            <h2 className="text-center text-sm font-extrabold text-brand-charcoal">{g.label}</h2>
+            <div className="mt-4 grid grid-cols-2 gap-4 md:grid-cols-5">{g.items.map(card)}</div>
+          </section>
+        ))
+      ) : (
+        <div className="mt-8 grid grid-cols-2 gap-4 md:grid-cols-5">{products.map(card)}</div>
+      )}
 
       {products.length === 0 && (
         <p className="mt-10 text-center text-sm text-brand-muted">해당하는 상품이 없습니다.</p>
