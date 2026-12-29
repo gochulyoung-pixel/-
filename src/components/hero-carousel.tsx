@@ -9,19 +9,29 @@ export default function HeroCarousel({ slides, seconds = 5 }: { slides: ReactNod
 
   useEffect(() => {
     if (slides.length < 2) return;
-    // 움직임을 줄이는 설정을 쓰는 사람에게는 자동으로 넘기지 않는다
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // 휴대폰의 「애니메이션 줄이기」 설정이 켜져 있어도 5초 뒤에는 넘어간다 (부드러운 전환만 뺀다)
     const t = setTimeout(() => setI((n) => (n + 1) % slides.length), seconds * 1000);
     return () => clearTimeout(t);
   }, [i, tick, slides.length, seconds]);
 
+  // 손가락으로 좌우로 밀어서 넘기기
+  const [startX, setStartX] = useState<number | null>(null);
+  function go(next: number) { setI((next + slides.length) % slides.length); setTick((t) => t + 1); }
+
   return (
-    <section className="relative mt-5 overflow-hidden rounded-2xl" aria-roledescription="carousel">
+    <section className="relative mt-5 overflow-hidden rounded-2xl" aria-roledescription="carousel"
+      onTouchStart={(e) => setStartX(e.touches[0].clientX)}
+      onTouchEnd={(e) => {
+        if (startX === null) return;
+        const dx = e.changedTouches[0].clientX - startX;
+        setStartX(null);
+        if (Math.abs(dx) > 50) go(dx < 0 ? i + 1 : i - 1);
+      }}>
       {/* 모든 장을 같은 자리에 겹쳐 두고 한 장만 보이게 한다 (높이가 흔들리지 않는다) */}
       <div className="grid">
         {slides.map((s, n) => (
           <div key={n}
-            className={`col-start-1 row-start-1 transition-opacity duration-700 ${n === i ? "opacity-100" : "pointer-events-none opacity-0"}`}
+            className={`col-start-1 row-start-1 transition-opacity duration-700 motion-reduce:transition-none ${n === i ? "opacity-100" : "pointer-events-none opacity-0"}`}
             aria-hidden={n !== i}>
             {s}
           </div>
