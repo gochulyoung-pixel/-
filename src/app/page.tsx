@@ -180,7 +180,7 @@ export default async function Home({
         )}
       </div>,
       <HomeScreenSlide key="home-screen" />,
-      ]} seconds={5} />
+      ]} seconds={8} />
 
       {/* 필독사항 배너 */}
       <section className="mt-6 text-center">
