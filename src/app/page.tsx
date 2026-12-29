@@ -8,6 +8,8 @@ import NewBadge from "@/components/new-badge";
 import AuthButton from "@/components/auth-button";
 import GuidePills from "@/components/guide-pills";
 import MembersOnly from "@/components/members-only";
+import HeroCarousel from "@/components/hero-carousel";
+import HomeScreenSlide from "@/components/home-screen-slide";
 
 type P = {
   code: string; name: string; brand: string; category: string; base_price: number;
@@ -149,7 +151,8 @@ export default async function Home({
       </nav>
 
       {/* 메인 배너 */}
-      <section className="mt-5 rounded-2xl bg-gradient-to-b from-brand-cream to-brand-ivory px-5 py-10 text-center md:py-12">
+      <HeroCarousel slides={[
+      <div key="main" className="flex h-full flex-col items-center justify-center bg-gradient-to-b from-brand-cream to-brand-ivory px-5 pb-14 pt-10 text-center md:pt-12">
         <span className="inline-block rounded-full border border-brand-coral/30 bg-white px-4 py-1 text-xs font-bold text-brand-coral">
           꼬마깜뽀 중도매 도매몰
         </span>
@@ -175,7 +178,9 @@ export default async function Home({
             <AuthButton tab="login" className="rounded-full border border-brand-coral bg-white px-6 py-2.5 text-sm font-bold text-brand-coral hover:bg-brand-coral/10">로그인</AuthButton>
           </div>
         )}
-      </section>
+      </div>,
+      <HomeScreenSlide key="home-screen" />,
+      ]} seconds={5} />
 
       {/* 필독사항 배너 */}
       <section className="mt-6 text-center">
