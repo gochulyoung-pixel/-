@@ -30,6 +30,7 @@ export default function AdminProductsPage() {
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [optModal, setOptModal] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/admin/products");
@@ -77,6 +78,27 @@ export default function AdminProductsPage() {
     load();
   }
 
+  // 선택한 상품 한꺼번에 품절 / 재입고 / 삭제
+  async function bulk(action: "soldout" | "restock" | "delete", codes: string[]) {
+    if (!codes.length) return;
+    const label = { soldout: "품절 처리", restock: "재입고 처리", delete: "삭제" }[action];
+    const warn = action === "delete" ? `\n사진도 함께 지워지고 되돌릴 수 없습니다.\n(이미 들어온 주문 기록은 그대로 남습니다)` : "";
+    if (!confirm(`선택한 ${codes.length}개 상품을 ${label}할까요?${warn}`)) return;
+    setBusy(true); setErr(""); setMsg("");
+    const res = await fetch("/api/admin/products/bulk", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, codes }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (res.ok) {
+      setMsg(`${data.count}개 상품을 ${label}했습니다.${data.photoFails ? ` (사진 ${data.photoFails}곳은 지우지 못했습니다.)` : ""}`);
+      setPicked([]);
+      load();
+    } else {
+      setErr(data.error ?? `${label}에 실패했습니다.`);
+    }
+  }
+
   async function remove(p: P) {
     if (!confirm(`「${p.name}」(${p.code}) 상품을 삭제할까요?\n사진도 함께 지워지고 되돌릴 수 없습니다.\n(이미 들어온 주문 기록은 그대로 남습니다)`)) return;
     const res = await fetch("/api/admin/products", {
@@ -118,7 +140,7 @@ export default function AdminProductsPage() {
   const nfSet = (k: keyof typeof emptyNew) => (e: React.ChangeEvent<HTMLInputElement>) => setNf({ ...nf, [k]: e.target.value });
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 py-10">
+    <main className={`mx-auto w-full max-w-6xl px-4 py-10 ${picked.length > 0 ? "pb-28" : ""}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-extrabold text-brand-charcoal">상품 관리</h1>
         <button type="button" onClick={() => { setShowNew(!showNew); setMsg(""); setErr(""); }}
@@ -198,6 +220,11 @@ export default function AdminProductsPage() {
         <table className="w-full text-left text-sm">
           <thead className="bg-brand-cream/60 text-xs text-brand-muted">
             <tr>
+              <th className="w-10 px-3 py-3">
+                <input type="checkbox" aria-label="전체 선택"
+                  checked={shown.length > 0 && shown.every((p) => picked.includes(p.code))}
+                  onChange={(e) => setPicked(e.target.checked ? Array.from(new Set([...picked, ...shown.map((p) => p.code)])) : picked.filter((c) => !shown.some((p) => p.code === c)))} />
+              </th>
               <th className="px-3 py-3">코드</th><th className="px-3 py-3">상품명</th>
               <th className="px-3 py-3">색상</th><th className="px-3 py-3">도매가</th>
               <th className="px-3 py-3">사이즈</th><th className="px-3 py-3">수량</th>
@@ -206,7 +233,11 @@ export default function AdminProductsPage() {
           </thead>
           <tbody className="divide-y divide-brand-cream">
             {shown.map((p) => (
-              <tr key={p.code}>
+              <tr key={p.code} className={picked.includes(p.code) ? "bg-brand-cream/40" : ""}>
+                <td className="px-3 py-3">
+                  <input type="checkbox" aria-label={`${p.code} 선택`} checked={picked.includes(p.code)}
+                    onChange={(e) => setPicked(e.target.checked ? [...picked, p.code] : picked.filter((c) => c !== p.code))} />
+                </td>
                 <td className="px-3 py-3 font-semibold">{p.code}</td>
                 <td className="px-3 py-3">
                   <span className="text-xs text-brand-coral">[{p.brand}]</span> {p.name}
@@ -241,6 +272,26 @@ export default function AdminProductsPage() {
         </table>
         {shown.length === 0 && <p className="p-6 text-center text-sm text-brand-muted">상품이 없습니다.</p>}
       </div>
+
+      {picked.length > 0 && (() => {
+        const sel = rows.filter((p) => picked.includes(p.code));
+        const inStock = sel.filter((p) => !p.sold_out);
+        const btn = "rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-bold text-brand-charcoal disabled:opacity-40";
+        return (
+          <div className="fixed inset-x-0 bottom-0 z-40 border-t border-brand-cream bg-white/95 px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,0.08)]">
+            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-end gap-2">
+              <span className="mr-auto text-sm font-bold text-brand-charcoal">{sel.length}개 선택됨</span>
+              <button type="button" disabled={busy || inStock.length === 0} className={btn}
+                onClick={() => bulk("soldout", inStock.map((p) => p.code))}>품절({inStock.length})</button>
+              <button type="button" disabled={busy || sel.length === 0} className={btn}
+                onClick={() => bulk("restock", sel.map((p) => p.code))}>재입고({sel.length})</button>
+              <button type="button" disabled={busy} className={`${btn} border-red-300 text-red-700`}
+                onClick={() => bulk("delete", sel.map((p) => p.code))}>삭제({sel.length})</button>
+              <button type="button" onClick={() => setPicked([])} className={btn}>선택 해제</button>
+            </div>
+          </div>
+        );
+      })()}
     </main>
   );
 }
