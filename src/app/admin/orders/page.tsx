@@ -35,6 +35,9 @@ export default function AdminOrdersPage() {
     <main className="mx-auto w-full max-w-5xl px-4 py-10">
       <h1 className="text-2xl font-extrabold text-brand-charcoal">주문 및 배송 관리</h1>
       <p className="mt-1 text-sm text-brand-muted">주문 상태를 바꾸면 회원 마이페이지에도 바로 표시됩니다.</p>
+      <a href="/api/admin/orders/excel?new=1" className="mt-3 inline-block rounded-full bg-brand-coral px-5 py-2 text-sm font-bold text-white">
+        신규 주문 전체 엑셀로 저장
+      </a>
       {err && <p className="mt-2 text-sm font-semibold text-brand-coral">{err}</p>}
       <div className="mt-6 space-y-3">
         {rows.map((o) => (
@@ -56,6 +59,9 @@ export default function AdminOrdersPage() {
               ))}
             </ul>
             <div className="mt-3 flex flex-wrap gap-2">
+              <a href={`/api/admin/orders/excel?id=${o.id}`} className="rounded-full border border-brand-coral px-3 py-1 text-xs font-bold text-brand-coral">
+                주문서 엑셀 저장
+              </a>
               {statuses.map((s) => (
                 <button key={s} type="button" onClick={() => setStatus(o.id, s)}
                   className={`rounded-full px-3 py-1 text-xs font-bold ${o.status === s ? "bg-brand-coral text-white" : "border border-brand-cream text-brand-charcoal"}`}>
