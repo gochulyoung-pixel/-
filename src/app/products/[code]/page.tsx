@@ -5,11 +5,12 @@ import { getSession } from "@/lib/auth";
 import { formatWon } from "@/lib/site";
 import AddToCart from "@/components/add-to-cart";
 import { splitColors } from "@/lib/colors";
+import { optSold } from "@/lib/soldout";
 
 type P = {
   code: string; name: string; brand: string; category: string; base_price: number;
   sizes: [string, number][]; images: string[]; sold_out: boolean; stock: number; color: string;
-  sold_out_sizes: string[]; sold_out_colors: string[];
+  sold_out_sizes: string[]; sold_out_colors: string[]; sold_out_options: string[];
 };
 
 export const instant = false;
@@ -25,7 +26,7 @@ export default async function ProductDetailPage({
   const approved = !!session && session.status === "approved";
 
   const res = await pool.query<P>(
-    "SELECT code, name, brand, category, base_price, sizes, images, sold_out, stock, color, sold_out_sizes, sold_out_colors FROM products WHERE code = $1 AND visible",
+    "SELECT code, name, brand, category, base_price, sizes, images, sold_out, stock, color, sold_out_sizes, sold_out_colors, sold_out_options FROM products WHERE code = $1 AND visible",
     [code]
   );
   const p = res.rows[0];
@@ -66,7 +67,7 @@ export default async function ProductDetailPage({
               {colors.map((c, i) => (
                 <span key={c}>
                   {i > 0 && " / "}
-                  {p.sold_out_colors.includes(c) ? <s className="text-brand-muted">{c}(품절)</s> : <b>{c}</b>}
+                  {p.sizes.every(([s]) => optSold(p, c, s)) ? <s className="text-brand-muted">{c}(품절)</s> : <b>{c}</b>}
                 </span>
               ))}
             </p>
@@ -84,7 +85,7 @@ export default async function ProductDetailPage({
                 <tr key={size}>
                   <td className="px-4 py-2 font-semibold">
                     {size}
-                    {p.sold_out_sizes.includes(size) && <span className="ml-2 text-xs font-bold text-brand-coral">품절</span>}
+                    {(colors.length ? colors : [""]).every((c) => optSold(p, c, size)) && <span className="ml-2 text-xs font-bold text-brand-coral">품절</span>}
                   </td>
                   <td className="px-4 py-2">{approved ? `+${extra.toLocaleString("ko-KR")}원` : "승인 회원 전용"}</td>
                   <td className="px-4 py-2 font-bold">{approved ? formatWon(p.base_price + extra) : formatWon(null)}</td>
@@ -95,7 +96,7 @@ export default async function ProductDetailPage({
 
           <div className="mt-6">
             <AddToCart code={p.code} name={p.name} basePrice={p.base_price} sizes={p.sizes}
-              colors={colors} soldOutSizes={p.sold_out_sizes} soldOutColors={p.sold_out_colors}
+              colors={colors} soldOutSizes={p.sold_out_sizes} soldOutColors={p.sold_out_colors} soldOutOptions={p.sold_out_options}
               approved={approved} soldOut={p.sold_out} />
           </div>
 

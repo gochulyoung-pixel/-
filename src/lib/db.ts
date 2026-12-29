@@ -90,6 +90,7 @@ async function init() {
   await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS color text NOT NULL DEFAULT ''`);
   await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS sold_out_sizes jsonb NOT NULL DEFAULT '[]'`);
   await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS sold_out_colors jsonb NOT NULL DEFAULT '[]'`);
+  await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS sold_out_options jsonb NOT NULL DEFAULT '[]'`);
   await pool.query(`ALTER TABLE order_items ADD COLUMN IF NOT EXISTS color text NOT NULL DEFAULT ''`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_method text NOT NULL DEFAULT ''`);
   await pool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_fee int NOT NULL DEFAULT 0`);

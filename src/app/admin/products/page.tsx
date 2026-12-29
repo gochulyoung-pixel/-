@@ -4,48 +4,20 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatSizes, parseSizeCell } from "@/lib/sizes";
 import { splitColors } from "@/lib/colors";
 import { shrinkImage } from "@/lib/shrink-image";
+import { optSold } from "@/lib/soldout";
+import SoldOutModal from "@/components/soldout-modal";
 
 type P = {
   code: string; name: string; brand: string; category: string; color: string; season: string;
   base_price: number; sizes: [string, number][]; sold_out: boolean; stock: number; image_count: number;
-  sold_out_sizes: string[]; sold_out_colors: string[];
+  sold_out_sizes: string[]; sold_out_colors: string[]; sold_out_options: string[];
 };
 
 type Edit = {
   code: string; name: string; color: string; sizes: string; price: string; stock: string;
-  soldSizes: string[]; soldColors: string[];
 };
 
 const emptyNew = { code: "", brand: "", name: "", color: "", category: "", season: "", basePrice: "", sizes: "", stock: "100" };
-
-// 이름마다 체크칸을 보여 준다. 체크한 이름이 품절이다.
-function OptionChecks({
-  title, names, checked, onChange, emptyText,
-}: {
-  title: string; names: string[]; checked: string[]; onChange: (v: string[]) => void; emptyText: string;
-}) {
-  return (
-    <div className="mt-4">
-      <p className="font-semibold">{title}</p>
-      {names.length === 0 ? (
-        <p className="mt-1 text-xs text-brand-muted">{emptyText}</p>
-      ) : (
-        <div className="mt-2 flex flex-wrap gap-2">
-          {names.map((n) => {
-            const on = checked.includes(n);
-            return (
-              <label key={n} className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${on ? "border-red-300 bg-red-50 text-red-700" : "border-brand-cream"}`}>
-                <input type="checkbox" checked={on}
-                  onChange={(e) => onChange(e.target.checked ? [...checked, n] : checked.filter((x) => x !== n))} />
-                {n}{on ? " 품절" : ""}
-              </label>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
 
 export default function AdminProductsPage() {
   const [rows, setRows] = useState<P[]>([]);
@@ -57,6 +29,7 @@ export default function AdminProductsPage() {
   const [nf, setNf] = useState(emptyNew);
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
+  const [optModal, setOptModal] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/admin/products");
@@ -76,7 +49,6 @@ export default function AdminProductsPage() {
     setEdit({
       code: p.code, name: p.name, color: p.color, sizes: formatSizes(p.sizes),
       price: String(p.base_price), stock: String(p.stock),
-      soldSizes: p.sold_out_sizes ?? [], soldColors: p.sold_out_colors ?? [],
     });
     setMsg(""); setErr("");
   }
@@ -94,7 +66,6 @@ export default function AdminProductsPage() {
     setBusy(true); setErr(""); setMsg("");
     const r = await post({
       code: edit.code, color: edit.color, sizesText: edit.sizes, basePrice: edit.price, stock: edit.stock,
-      soldOutSizes: edit.soldSizes, soldOutColors: edit.soldColors,
     });
     setBusy(false);
     if (r.ok) { setMsg(`${edit.code} 을(를) 수정했습니다.`); setEdit(null); load(); }
@@ -200,25 +171,21 @@ export default function AdminProductsPage() {
               <input value={edit.sizes} onChange={(e) => setEdit({ ...edit, sizes: e.target.value })} placeholder="예) S/M/L/XL/JS(+2000)" className={input} />
             </label>
           </div>
-          <OptionChecks
-            title="사이즈별 품절 (체크하면 그 사이즈는 주문할 수 없습니다)"
-            names={(parseSizeCell(edit.sizes) ?? []).map(([s]) => s)}
-            checked={edit.soldSizes}
-            onChange={(soldSizes) => setEdit({ ...edit, soldSizes })}
-            emptyText="사이즈를 올바르게 입력하면 여기에 나타납니다."
-          />
-          <OptionChecks
-            title="색상별 품절 (체크하면 그 색상은 주문할 수 없습니다)"
-            names={splitColors(edit.color)}
-            checked={edit.soldColors}
-            onChange={(soldColors) => setEdit({ ...edit, soldColors })}
-            emptyText="색상을 / 로 나누어 적으면 여기에 나타납니다. 예) 핑크/민트"
-          />
+          <p className="mt-3 text-xs text-brand-muted">색상 · 사이즈별 품절은 목록의 「옵션 품절/입고」 버튼에서 바꿉니다.</p>
           <div className="mt-4 space-x-2">
             <button type="button" onClick={save} disabled={busy} className="rounded-full bg-brand-coral px-5 py-2 text-xs font-bold text-white disabled:opacity-40">저장</button>
             <button type="button" onClick={() => setEdit(null)} className="rounded-full border border-brand-cream px-5 py-2 text-xs font-bold">취소</button>
           </div>
         </div>
+      )}
+
+      {optModal && rows.find((r) => r.code === optModal) && (
+        <SoldOutModal
+          key={optModal + (rows.find((r) => r.code === optModal)?.sold_out_options?.join(",") ?? "")}
+          product={rows.find((r) => r.code === optModal)!}
+          onClose={() => setOptModal(null)}
+          onSaved={load}
+        />
       )}
 
       <div className="mt-6 flex items-center gap-3">
@@ -247,20 +214,24 @@ export default function AdminProductsPage() {
                 </td>
                 <td className="px-3 py-3 text-xs">
                   {splitColors(p.color).length === 0 ? "-" : splitColors(p.color).map((c) => (
-                    <span key={c} className={`mr-1 ${p.sold_out_colors?.includes(c) ? "text-red-700 line-through" : ""}`}>{c}</span>
+                    <span key={c} className={`mr-1 ${p.sizes.every(([s]) => optSold(p, c, s)) ? "text-red-700 line-through" : ""}`}>{c}</span>
                   ))}
                 </td>
                 <td className="px-3 py-3">{p.base_price.toLocaleString("ko-KR")}원</td>
                 <td className="max-w-48 px-3 py-3 text-xs">
                   {p.sizes.map(([s, e]) => (
-                    <span key={s} className={`mr-1 inline-block ${p.sold_out_sizes?.includes(s) ? "text-red-700 line-through" : ""}`}>
+                    <span key={s} className={`mr-1 inline-block ${(splitColors(p.color).length ? splitColors(p.color) : [""]).every((c) => optSold(p, c, s)) ? "text-red-700 line-through" : ""}`}>
                       {e ? `${s}(+${e})` : s}
                     </span>
                   ))}
+                  {(p.sold_out_options?.length ?? 0) > 0 && (
+                    <div className="mt-1 text-red-700">품절 옵션 {p.sold_out_options.length}개</div>
+                  )}
                 </td>
                 <td className="px-3 py-3">{p.sold_out ? <b className="text-brand-coral">품절</b> : `${p.stock}개`}</td>
                 <td className="space-x-1 whitespace-nowrap px-3 py-3">
                   <button type="button" onClick={() => openEdit(p)} className="rounded-full border border-brand-cream px-3 py-1 text-xs font-bold">수정</button>
+                  <button type="button" onClick={() => setOptModal(p.code)} className="rounded-full border border-brand-coral px-3 py-1 text-xs font-bold text-brand-coral">옵션 품절/입고</button>
                   <button type="button" onClick={() => toggleSoldOut(p)} className="rounded-full border border-brand-cream px-3 py-1 text-xs font-bold">{p.sold_out ? "판매 재개" : "품절"}</button>
                   <button type="button" onClick={() => remove(p)} className="rounded-full border border-red-300 px-3 py-1 text-xs font-bold text-red-700">삭제</button>
                 </td>

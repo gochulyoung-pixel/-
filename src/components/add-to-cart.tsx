@@ -3,24 +3,39 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { cartCount, readCart, writeCart } from "@/lib/cart";
+import { optSold } from "@/lib/soldout";
 
 type Size = [string, number];
 
 export default function AddToCart({
-  code, name, basePrice, sizes, colors, soldOutSizes, soldOutColors, approved, soldOut,
+  code, name, basePrice, sizes, colors, soldOutSizes, soldOutColors, soldOutOptions, approved, soldOut,
 }: {
   code: string; name: string; basePrice: number; sizes: Size[];
-  colors: string[]; soldOutSizes: string[]; soldOutColors: string[];
+  colors: string[]; soldOutSizes: string[]; soldOutColors: string[]; soldOutOptions: string[];
   approved: boolean; soldOut: boolean;
 }) {
   const router = useRouter();
-  const firstSize = sizes.find(([s]) => !soldOutSizes.includes(s))?.[0] ?? "";
-  const availColors = colors.filter((c) => !soldOutColors.includes(c));
-  const [size, setSize] = useState<string>(firstSize);
+  const info = { sold_out_sizes: soldOutSizes, sold_out_colors: soldOutColors, sold_out_options: soldOutOptions };
+  const colorList = colors.length ? colors : [""];
+  // 이 색상 + 사이즈 조합이 품절인가
+  const sold = (c: string, s: string) => optSold(info, c, s);
+  const sizeOutAll = (s: string) => colorList.every((c) => sold(c, s)); // 모든 색상에서 품절인 사이즈
+  const colorOutAll = (c: string) => sizes.every(([s]) => sold(c, s)); // 모든 사이즈가 품절인 색상
+  const firstSize = sizes.find(([s]) => !sizeOutAll(s))?.[0] ?? "";
+  const availColors = colors.filter((c) => !colorOutAll(c));
   // 색상이 하나뿐이면 미리 골라 두고, 여러 개면 손님이 직접 고른다 (다른 색이 실수로 주문되는 것을 막는다)
   const [color, setColor] = useState<string>(availColors.length === 1 ? availColors[0] : "");
+  const [size, setSize] = useState<string>(
+    sizes.find(([s]) => !sold(availColors.length === 1 ? availColors[0] : "", s) && !sizeOutAll(s))?.[0] ?? firstSize
+  );
   const [qty, setQty] = useState(1);
   const [msg, setMsg] = useState("");
+
+  function pickColor(c: string) {
+    setColor(c);
+    // 지금 사이즈가 이 색상에서 품절이면 살 수 있는 첫 사이즈로 바꾼다
+    if (sold(c, size)) setSize(sizes.find(([s]) => !sold(c, s))?.[0] ?? "");
+  }
 
   const unit = basePrice + (sizes.find((s) => s[0] === size)?.[1] ?? 0);
   const noSize = !firstSize;
@@ -29,6 +44,10 @@ export default function AddToCart({
   function add(): boolean {
     if (colors.length > 0 && !color) {
       setMsg("색상을 선택해 주세요.");
+      return false;
+    }
+    if (!size || sold(color, size)) {
+      setMsg("이 옵션은 품절입니다. 다른 옵션을 선택해 주세요.");
       return false;
     }
     try {
@@ -68,7 +87,8 @@ export default function AddToCart({
       <p className="text-xs font-semibold text-brand-muted">사이즈</p>
       <div className="mt-1 flex flex-wrap gap-2">
         {sizes.map(([s]) => {
-          const out = soldOutSizes.includes(s);
+          // 색상을 골랐으면 그 색상 기준, 아직이면 모든 색상이 품절일 때만 품절로 보여 준다
+          const out = color ? sold(color, s) : sizeOutAll(s);
           return (
             <button key={s} type="button" disabled={out} onClick={() => setSize(s)} className={chip(size === s, out)}>
               {s}{out ? " (품절)" : ""}
@@ -84,9 +104,9 @@ export default function AddToCart({
           </p>
           <div className="mt-1 flex flex-wrap gap-2">
             {colors.map((c) => {
-              const out = soldOutColors.includes(c);
+              const out = colorOutAll(c);
               return (
-                <button key={c} type="button" disabled={out} onClick={() => setColor(c)} className={chip(color === c, out)}>
+                <button key={c} type="button" disabled={out} onClick={() => pickColor(c)} className={chip(color === c, out)}>
                   {c}{out ? " (품절)" : ""}
                 </button>
               );

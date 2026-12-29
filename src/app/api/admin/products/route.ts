@@ -12,7 +12,7 @@ export async function GET() {
   if (!(await requireAdmin())) return NextResponse.json(NO_ADMIN, { status: 403 });
   const res = await pool.query(
     `SELECT code, name, brand, category, color, season, base_price, sizes, sold_out, stock,
-            sold_out_sizes, sold_out_colors,
+            sold_out_sizes, sold_out_colors, sold_out_options,
             jsonb_array_length(images)::int AS image_count
      FROM products ORDER BY id DESC LIMIT 1000`
   );
@@ -71,6 +71,21 @@ export async function POST(req: Request) {
       );
     }
   }
+  // 옵션(색상 + 사이즈)별 품절. 화면이 보낸 「품절인 옵션 전부」로 통째로 바꾼다.
+  // 예전의 사이즈별 · 색상별 품절은 이 목록에 이미 풀어서 담겨 오므로 비운다.
+  if (Array.isArray(body.soldOutOptions)) {
+    const cur = (await pool.query("SELECT sizes, color FROM products WHERE code = $1", [code])).rows[0];
+    const sizeNames = (cur.sizes as [string, number][]).map((s) => s[0]);
+    const colorNames = splitColors(cur.color);
+    const colorsOrBlank = colorNames.length ? colorNames : [""];
+    const valid = new Set(colorsOrBlank.flatMap((c) => sizeNames.map((s) => `${c}|${s}`)));
+    const opts = Array.from(new Set((body.soldOutOptions as unknown[]).map(String))).filter((k) => valid.has(k));
+    await pool.query(
+      "UPDATE products SET sold_out_options = $1, sold_out_sizes = '[]', sold_out_colors = '[]' WHERE code = $2",
+      [JSON.stringify(opts), code]
+    );
+  }
+
   // 사이즈별 · 색상별 품절. 사이즈나 색상 이름이 바뀌면 없어진 이름은 자동으로 뺀다.
   if (
     body.soldOutSizes !== undefined || body.soldOutColors !== undefined ||
@@ -88,6 +103,11 @@ export async function POST(req: Request) {
     await pool.query("UPDATE products SET sold_out_sizes = $1, sold_out_colors = $2 WHERE code = $3", [
       JSON.stringify(ss), JSON.stringify(cc), code,
     ]);
+    // 옵션 품절 목록에서도 없어진 색상 · 사이즈 조합은 뺀다
+    const cur2 = (await pool.query("SELECT sold_out_options FROM products WHERE code = $1", [code])).rows[0];
+    const valid2 = new Set((colorNames.length ? colorNames : [""]).flatMap((c) => sizeNames.map((s) => `${c}|${s}`)));
+    const keep = ((cur2?.sold_out_options ?? []) as string[]).filter((k) => valid2.has(k));
+    await pool.query("UPDATE products SET sold_out_options = $1 WHERE code = $2", [JSON.stringify(keep), code]);
   }
   return NextResponse.json({ ok: true });
 }

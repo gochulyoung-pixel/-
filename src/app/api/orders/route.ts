@@ -38,7 +38,7 @@ export async function POST(req: Request) {
   for (const it of items) {
     const qty = Math.max(1, Number(it.qty) || 1);
     const res = await pool.query(
-      "SELECT code, name, base_price, sizes, color, sold_out, sold_out_sizes, sold_out_colors FROM products WHERE code = $1 AND visible",
+      "SELECT code, name, base_price, sizes, color, sold_out, sold_out_sizes, sold_out_colors, sold_out_options FROM products WHERE code = $1 AND visible",
       [String(it.code)]
     );
     const p = res.rows[0];
@@ -59,6 +59,10 @@ export async function POST(req: Request) {
       color = String(it.color ?? "");
       if (!colors.includes(color)) return bad(`${p.name}: 색상을 선택해 주세요. 장바구니에서 지우고 다시 담아 주세요.`);
       if ((p.sold_out_colors as string[]).includes(color)) return bad(`${p.name}: ${color} 색상은 품절입니다.`);
+    }
+    // 색상 + 사이즈 조합 품절 (예: 남아 / M)
+    if ((p.sold_out_options as string[]).includes(`${color}|${size}`)) {
+      return bad(`${p.name}: ${color ? `${color} / ` : ""}${size} 옵션은 품절입니다.`);
     }
     lines.push({ code: p.code, name: p.name, size, color, qty, unit: p.base_price + found[1] });
   }

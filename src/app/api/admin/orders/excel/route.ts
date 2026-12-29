@@ -3,6 +3,7 @@ import ExcelJS from "exceljs";
 import { db, pool } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { getFile } from "@/lib/storage";
+import { optSold } from "@/lib/soldout";
 
 export const maxDuration = 60;
 
@@ -69,7 +70,7 @@ export async function GET(req: Request) {
     if (!o) continue;
     const items = (await pool.query(
       `SELECT oi.name, oi.size, oi.color, oi.qty, oi.unit_price, oi.code,
-              p.images, p.sold_out, p.sold_out_sizes, p.sold_out_colors
+              p.images, p.sold_out, p.sold_out_sizes, p.sold_out_colors, p.sold_out_options
        FROM order_items oi LEFT JOIN products p ON p.code = oi.code
        WHERE oi.order_id = $1 ORDER BY oi.id`, [oid]
     )).rows;
@@ -110,8 +111,7 @@ export async function GET(req: Request) {
     for (const it of items) {
       const soldOut =
         it.sold_out ||
-        (Array.isArray(it.sold_out_sizes) && it.sold_out_sizes.includes(it.size)) ||
-        (it.color && Array.isArray(it.sold_out_colors) && it.sold_out_colors.includes(it.color));
+        optSold(it, it.color ?? "", it.size);
       const vals = [
         when.full, o.status, shop, o.phone, it.name, soldOut ? "품절" : "판매중",
         it.color ? `${it.color}/${it.size}` : it.size, it.unit_price, it.qty, it.unit_price * it.qty, "",
