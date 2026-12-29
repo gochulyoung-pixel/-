@@ -4,6 +4,12 @@ import { KO_INDEX, brandIndex, compareBrands } from "@/lib/brand";
 
 export const instant = false;
 
+export const metadata = {
+  title: "아동복 도매 브랜드 모음",
+  description: "인기 아동복·유아복·애기옷 브랜드를 가나다순, A-Z로 찾아보세요. 꼬마깜뽀에서 브랜드별 도매 신상품을 확인할 수 있습니다.",
+  alternates: { canonical: "/brands" },
+};
+
 type Row = { name: string; cnt: number; has_new: boolean };
 
 export default async function BrandsPage({

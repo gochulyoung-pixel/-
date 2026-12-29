@@ -13,6 +13,11 @@ type SearchParams = Promise<{ q?: string; sort?: string; category?: string; b?: 
 
 export const instant = false;
 
+export const metadata = {
+  title: "아동복 도매 상품 · 신상 · 인기 상품",
+  description: "아동복 도매 신상품과 인기 상품을 한눈에. 애기옷·유아복·베이비 의류 도매를 꼬마깜뽀에서 사업자 전용 도매가로 주문하세요.",
+};
+
 export default async function ProductsPage({
   searchParams,
 }: {

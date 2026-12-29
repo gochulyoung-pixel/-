@@ -15,6 +15,25 @@ type P = {
 
 export const instant = false;
 
+// 상품마다 검색에 보일 제목·설명·대표 사진을 만든다 (가격은 넣지 않는다)
+export async function generateMetadata({ params }: { params: Promise<{ code: string }> }) {
+  const { code } = await params;
+  await db();
+  const r = await pool.query<{ name: string; brand: string; category: string; images: string[] }>(
+    "SELECT name, brand, category, images FROM products WHERE code = $1 AND visible", [code]
+  );
+  const p = r.rows[0];
+  if (!p) return { title: "상품을 찾을 수 없습니다", robots: { index: false } };
+  const title = `[${p.brand}] ${p.name} 아동복 도매`;
+  const description = `${p.brand} ${p.name} — ${p.category} 아동복·유아복 도매 상품. 꼬마깜뽀에서 사업자 전용 도매가로 주문하세요.`;
+  const img = p.images?.[0] ? [{ url: `/api/img/${code}/${p.images[0]}`, alt: p.name }] : undefined;
+  return {
+    title, description,
+    alternates: { canonical: `/products/${code}` },
+    openGraph: { type: "website", title, description, url: `/products/${code}`, images: img },
+  };
+}
+
 export default async function ProductDetailPage({
   params,
 }: {
@@ -40,7 +59,7 @@ export default async function ProductDetailPage({
           {p.images && p.images.length > 0 ? (
             p.images.map((f) => (
               // eslint-disable-next-line @next/next/no-img-element
-              <img key={f} src={`/api/img/${p.code}/${f}`} alt={p.name} className="w-full rounded-2xl border border-brand-cream object-cover" />
+              <img key={f} src={`/api/img/${p.code}/${f}`} alt={`[${p.brand}] ${p.name} 아동복 도매`} className="w-full rounded-2xl border border-brand-cream object-cover" />
             ))
           ) : (
             <div className="flex h-72 items-center justify-center rounded-2xl bg-brand-cream/70 text-sm text-brand-muted">

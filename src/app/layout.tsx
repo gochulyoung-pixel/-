@@ -9,20 +9,29 @@ import { getSession } from "@/lib/auth";
 
 export const instant = false;
 
+const SITE_DESC =
+  "꼬마깜뽀는 아동복 도매·애기옷 도매·유아복 도매 플랫폼입니다. 매일 올라오는 아동복 신상과 인기 브랜드를 사업자 전용 도매가로 주문하세요. 남아·여아·베이비 의류, 한복, 아우터, 상의, 하의, 원피스까지.";
+
 export const metadata: Metadata = {
   metadataBase: new URL("https://www.ggomacambo.com"),
-  title: "꼬마깜뽀 — 아동복 도매 플랫폼",
-  description:
-    "매일 새로운 아동복 신상부터 인기 브랜드까지, 사업자 전용 도매 가격으로 만나는 꼬마깜뽀 B2B 쇼핑몰입니다.",
-  keywords: ["꼬마깜뽀", "아동복 도매", "아동복 도매 플랫폼", "키즈 의류 도매"],
-  alternates: { canonical: "/" },
+  title: {
+    default: "꼬마깜뽀 | 아동복 도매 · 애기옷 도매 · 유아복 도매 플랫폼",
+    template: "%s | 꼬마깜뽀 아동복 도매",
+  },
+  description: SITE_DESC,
+  keywords: [
+    "꼬마깜뽀", "아동복 도매", "아동복 도매 플랫폼", "아동복 도매몰", "아동복 도매 사이트",
+    "애기옷 도매", "아기옷 도매", "유아복 도매", "베이비 의류 도매", "키즈 의류 도매",
+    "아동복 사입", "아동복 신상", "아동복 중도매", "남아 여아 의류 도매", "동대문 아동복 도매",
+  ],
   openGraph: {
     type: "website",
     siteName: "꼬마깜뽀",
-    title: "꼬마깜뽀 — 아동복 도매 플랫폼",
-    description: "아동복 사장님을 위한 쉽고 편리한 도매 플랫폼",
+    title: "꼬마깜뽀 | 아동복 도매 · 애기옷 도매 플랫폼",
+    description: SITE_DESC,
     url: "https://www.ggomacambo.com",
     locale: "ko_KR",
+    images: [{ url: "/push-icon.png", width: 256, height: 256, alt: "꼬마깜뽀 아동복 도매" }],
   },
   other: process.env.NAVER_SITE_VERIFICATION
     ? { "naver-site-verification": process.env.NAVER_SITE_VERIFICATION }
@@ -32,8 +41,21 @@ export const metadata: Metadata = {
 const jsonLd = {
   "@context": "https://schema.org",
   "@graph": [
-    { "@type": "WebSite", name: "꼬마깜뽀", alternateName: "꼬마깜뽀 아동복 도매", url: "https://www.ggomacambo.com" },
-    { "@type": "Organization", name: "꼬마깜뽀", url: "https://www.ggomacambo.com", telephone: "010-8282-5465" },
+    {
+      "@type": "WebSite", name: "꼬마깜뽀", alternateName: ["꼬마깜뽀 아동복 도매", "ggomacambo"],
+      url: "https://www.ggomacambo.com", inLanguage: "ko-KR",
+      potentialAction: {
+        "@type": "SearchAction",
+        target: "https://www.ggomacambo.com/products?q={search_term_string}",
+        "query-input": "required name=search_term_string",
+      },
+    },
+    {
+      "@type": "Organization", name: "꼬마깜뽀", url: "https://www.ggomacambo.com",
+      logo: "https://www.ggomacambo.com/push-icon.png", telephone: "010-8282-5465",
+      description: "아동복 도매 · 애기옷 도매 · 유아복 도매 플랫폼",
+      address: { "@type": "PostalAddress", addressCountry: "KR", addressLocality: "서울특별시 중구", streetAddress: "퇴계로 61, 3층 키즈빌리지 312호" },
+    },
   ],
 };
 

@@ -7,6 +7,12 @@ import NewBadge from "@/components/new-badge";
 
 export const instant = false;
 
+export const metadata = {
+  title: "시즌 기획전 · 봄 여름 가을 겨울 아동복 도매",
+  description: "봄·여름·가을·겨울 시즌별 아동복 도매 기획전. 계절에 맞는 유아복·애기옷 신상을 꼬마깜뽀에서 만나보세요.",
+  alternates: { canonical: "/season" },
+};
+
 type P = {
   code: string; name: string; brand: string; category: string; base_price: number;
   images: string[]; sold_out: boolean; is_new: boolean;

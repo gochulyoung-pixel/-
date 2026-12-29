@@ -4,6 +4,12 @@ import GuidePills from "@/components/guide-pills";
 
 export const instant = false;
 
+export const metadata = {
+  title: "필독사항 · 아동복 도매 이용 안내",
+  description: "꼬마깜뽀 아동복 도매 이용 안내: 회원가입, 주문, 배송, 교환·반품, 상품 사이즈 문의를 확인하세요.",
+  alternates: { canonical: "/guide" },
+};
+
 export default async function GuidePage({
   searchParams,
 }: {

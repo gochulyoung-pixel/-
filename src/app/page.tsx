@@ -18,6 +18,8 @@ type P = {
 
 export const instant = false;
 
+export const metadata = { alternates: { canonical: "/" } };
+
 function SectionTitle({ title, desc }: { title: string; desc: string }) {
   return (
     <div className="mb-5">
@@ -317,6 +319,27 @@ export default async function Home({
             <Link href="/customer" className="mt-4 inline-block rounded-full bg-brand-coral px-5 py-2.5 text-sm font-bold text-white hover:bg-brand-coral/90">상담 시작하기</Link>
           </div>
         </div>
+      </section>
+
+      {/* 꼬마깜뽀 소개 (검색에서 사이트를 이해하는 데 쓰이는 설명 글) */}
+      <section className="mt-12 rounded-2xl border border-brand-cream bg-white p-6 text-sm leading-7 text-brand-charcoal">
+        <h2 className="text-lg font-extrabold">꼬마깜뽀 — 아동복 도매 · 애기옷 도매 · 유아복 도매 플랫폼</h2>
+        <p className="mt-3 text-brand-muted">
+          꼬마깜뽀는 아동복 매장 사장님을 위한 도매몰입니다. 남아·여아 아동복부터 베이비 의류, 애기옷, 유아복, 한복, 아우터, 상의, 하의, 원피스, 세트, 액세서리까지
+          인기 브랜드의 신상품을 매일 올립니다. 사업자 회원으로 가입하고 승인받으면 사이즈별 도매가를 확인하고 바로 주문할 수 있습니다.
+        </p>
+        <p className="mt-3 text-brand-muted">
+          봄·여름·가을·겨울 시즌별 기획전과 브랜드별 신상품을 한눈에 보고, 상품 사진을 내려받아 바로 판매에 쓰세요.
+          아동복 도매 사입, 애기옷 도매 소싱이 필요하다면 꼬마깜뽀에서 시작해 보세요.
+        </p>
+        <ul className="mt-4 flex flex-wrap gap-2 text-xs font-semibold">
+          {[
+            ["아동복 도매 신상품", "/products?sort=new"], ["인기 아동복", "/products?sort=best"],
+            ["브랜드별 아동복 도매", "/brands"], ["시즌 기획전", "/season"], ["이용 안내", "/guide"],
+          ].map(([label, href]) => (
+            <li key={href}><Link href={href} className="rounded-full border border-brand-cream px-3 py-1.5 hover:bg-brand-cream">{label}</Link></li>
+          ))}
+        </ul>
       </section>
     </main>
   );
